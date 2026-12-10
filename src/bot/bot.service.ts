@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Telegraf, Context, Markup } from 'telegraf';
 import { message } from 'telegraf/filters';
 import { BotConfig } from '../config/bot.config';
+import { MessageLoggerService } from './message-logger.service';
 
 const CALLBACK_DATA = 'bot:reply';
 
@@ -11,7 +12,10 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BotService.name);
   private bot?: Telegraf;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly messages: MessageLoggerService,
+  ) {}
 
   private get cfg(): BotConfig {
     return this.config.getOrThrow<BotConfig>('bot');
@@ -27,7 +31,9 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
 
     this.bot
       .launch({ dropPendingUpdates: this.cfg.dropPendingUpdates }, () => {
-        this.logger.log('Bot is running (long polling)');
+        const username = this.bot?.botInfo?.username;
+        this.logger.log(`Bot ${username ? `@${username}` : ''} is running (long polling)`);
+        if (this.cfg.logFile) this.logger.log(`Message log file: ${this.cfg.logFile}`);
         if (this.cfg.buttonUrl) {
           this.logger.log(`Button "${this.cfg.buttonText}" opens ${this.cfg.buttonUrl}`);
         }
@@ -43,6 +49,12 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   }
 
   private registerMiddleware(bot: Telegraf): void {
+    // Log every update first, so ignored chats and unexpected update types are visible too.
+    bot.use(async (ctx, next) => {
+      this.messages.logIncoming(ctx);
+      await next();
+    });
+
     bot.use(async (ctx, next) => {
       const chatId = ctx.chat?.id;
       const { allowedChatIds } = this.cfg;
@@ -75,6 +87,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         ...(parseMode ? { parse_mode: parseMode } : {}),
         reply_markup: this.buildKeyboard(),
       });
+      this.messages.logOutgoing(ctx, text);
     } catch (error) {
       this.logger.error(`Failed to send reply: ${this.describe(error)}`);
     }

@@ -17,4 +17,10 @@ export interface BotConfig {
   allowedChatIds: number[];
   /** Drop updates that arrived while the bot was offline */
   dropPendingUpdates: boolean;
+  /** Log incoming/outgoing messages */
+  logMessages: boolean;
+  /** Optional log file path (appended, one line per event) */
+  logFile?: string;
+  /** Max characters of message text in the log, 0 = no limit */
+  logTextLimit: number;
 }
